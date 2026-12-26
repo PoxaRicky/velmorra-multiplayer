@@ -4,7 +4,7 @@
 import { createServer } from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Store } from './store.mjs';
-import { createRoomState, applyInput, tickAI, publicState, TICK_HZ } from './sim.mjs';
+import { createRoomState, addPlayer, applyInput, tickAI, publicState, TICK_HZ } from './sim.mjs';
 import { acceptKey, WSConnection } from './ws.mjs';
 
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -97,8 +97,10 @@ export function createGameServer({ store = new Store() } = {}) {
     const code = url.searchParams.get('code');
     const room = rooms.get(code);
     const account = store.auth(url.searchParams.get('accountId'), url.searchParams.get('token'));
+    const stateHumans = room?.state ? Object.values(room.state.players).filter(p => !p.isAI) : [];
     if (url.pathname !== '/ws' || !room || !account || Date.now() - room.createdAt > ROOM_TTL_MS
-        || room.clients.size >= MODES[room.mode].max || room.clients.has(account.id)) {
+        || room.clients.size >= MODES[room.mode].max || room.clients.has(account.id)
+        || (room.state && !room.state.players[account.id] && stateHumans.length >= MODES[room.mode].max)) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return;
     }
     socket.write(['HTTP/1.1 101 Switching Protocols', 'Upgrade: websocket', 'Connection: Upgrade',
@@ -118,6 +120,13 @@ export function createGameServer({ store = new Store() } = {}) {
     client.send = obj => conn.send(obj);
     room.clients.set(account.id, client);
     conn.send({ type: 'joined', code, mode: room.mode, accountId: account.id, players: [...room.clients.keys()] });
+    if (room.state) {
+      // Invasão começa com 1 invasor; o segundo entra na simulação ao chegar.
+      // Reconexão reaproveita o personagem já existente no estado.
+      addPlayer(room.state, { id: account.id, name: account.displayName, team: room.mode === 'invasion' ? 1 : undefined });
+      conn.send({ type: 'started', mode: room.mode, state: publicState(room.state) });
+      broadcast(room, { type: 'state', state: publicState(room.state), events: [] });
+    }
     broadcast(room, { type: 'players', players: [...room.clients.keys()] });
     maybeStart(room);
   });
@@ -127,5 +136,5 @@ export function createGameServer({ store = new Store() } = {}) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const port = Number(process.env.PORT || 8787);
-  createGameServer().server.listen(port, '0.0.0.0', () => console.log(`Velmorra multiplayer em http://localhost:${port} (health: /health)`));
+  createGameServer().server.listen(port, () => console.log(`Velmorra multiplayer em http://localhost:${port} (health: /health)`));
 }

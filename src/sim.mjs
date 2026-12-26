@@ -17,6 +17,19 @@ export function createRoomState(mode, players) {
   };
 }
 
+export function addPlayer(state, player) {
+  if (state.players[player.id]) return state.players[player.id];
+  const i = Object.keys(state.players).length;
+  state.players[player.id] = {
+    id: player.id, name: player.name,
+    team: player.team ?? (state.mode === 'x1' ? i : 0),
+    x: i % 2 ? 6 : -6, z: Math.floor(i / 2) * 4, dir: 0,
+    hp: 100, stamina: 100, alive: true, isAI: Boolean(player.isAI),
+    lastAttackAt: 0, lastSeq: -1, violations: 0,
+  };
+  return state.players[player.id];
+}
+
 const clamp = (v, a, b) => Math.min(b, Math.max(a, Number(v) || 0));
 
 // Aplica um input validado. Retorna eventos oficiais.

@@ -1,12 +1,9 @@
 # VELMORRA — Multiplayer (servidor autoritativo)
 
-## Deploy em um clique (Render free)
-
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/PoxaRicky/velmorra-multiplayer)
-
-Clique no botão, entre com sua conta Render/GitHub, confira plano **Free** e confirme o deploy. Depois abra `https://SEU-SERVICO.onrender.com/health`.
-
-Estado honesto: **código pronto e testado localmente com dois clientes.** Online real só depois do deploy acima, apontar o cliente do jogo para a URL pública e testar com dois navegadores/redes.
+Estado: **hospedado no Render free** em
+https://velmorra-multiplayer.onrender.com e ligado ao jogo em
+https://poxaricky.github.io/velmorra/?mp=1. O plano gratuito dorme sem uso,
+então o primeiro acesso pode demorar cerca de um minuto.
 
 ## O que já funciona
 
@@ -50,11 +47,8 @@ agora, todas exigindo conta dele (não criar em nome dele):
 Recomendação: testar primeiro local/rede do notebook com um amigo, depois
 Render free para beta fechado, e só então decidir banco + login OIDC.
 
-## Falta para ele e um amigo testarem online
+## Próximos passos
 
-1. Henrique escolher hospedagem e criar a conta dele nela.
-2. Publicar este servidor e guardar a URL pública.
-3. Integrar `src/client.mjs` na UI do jogo atrás de feature flag, sem fingir
-   online antes do servidor responder.
-4. Teste com dois navegadores/redes: co-op, X1, invasão, queda e reconexão.
-5. Login OIDC e banco persistente antes de abrir para mais gente.
+1. Login OIDC e banco persistente antes de abrir para mais gente.
+2. Migrar base/guilda do disco efêmero do Render free para banco externo
+   antes de tratar esse progresso como permanente.

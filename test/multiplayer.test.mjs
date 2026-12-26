@@ -61,10 +61,15 @@ test('invasão exige opt-in do defensor e IA defensora é rotulada', async () =>
     assert.equal(await waitFor(() => c.messages.some(m => m.type === 'started')), true);
     const ai = c.messages.find(m => m.type === 'started').state.players.find(p => p.isAI);
     assert.ok(ai && /IA/.test(ai.name));
+    // Segundo invasor chega depois do início e entra na simulação.
+    const second = (await post(base, '/guest', { displayName: 'Segundo invasor' })).data;
+    const c2 = await connect(base, room.code, second);
+    assert.equal(await waitFor(() => c2.messages.some(m => m.type === 'started'
+      && m.state.players.filter(p => !p.isAI).length === 2)), true);
     // Revogar eco apaga snapshot.
     store.setConsent(defender.accountId, 'echo', false);
     assert.equal(store.getSnapshot(defender.accountId), null);
-    c.ws.close();
+    c.ws.close(); c2.ws.close();
   } finally { server.close(); }
 });
 
