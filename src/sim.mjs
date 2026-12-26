@@ -4,13 +4,20 @@
 export const TICK_HZ = 20;
 export const LIMITS = { speed: 6, arena: 60, worldArena: 240, attackRange: 2.6, attackCooldownMs: 550, attackStamina: 18, rollStamina: 22, damage: 14, heavyDamage: 24, heavyCooldownMs: 1100 };
 
+export function sanitizeLook(look) {
+  const body = look?.body === 'mulher' ? 'mulher' : 'homem';
+  const raw = String(look?.lineage || '').toLowerCase();
+  const lineage = raw.includes('elf') ? 'elfo' : (raw.includes('cin') ? 'cinéreo' : 'humana');
+  return { body, lineage };
+}
+
 export function createRoomState(mode, players) {
   return {
     mode, tick: 0, startedAt: Date.now(), finished: false, winnerId: null,
     players: Object.fromEntries(players.map((p, i) => [p.id, {
       id: p.id, name: p.name, team: p.team ?? (mode === 'x1' ? i : 0),
       x: mode === 'world' ? (i % 5 - 2) * 3 : i % 2 ? 6 : -6, z: mode === 'world' ? Math.floor(i / 5) * 3 : Math.floor(i / 2) * 4, dir: 0,
-      hp: 100, stamina: 100, alive: true, isAI: Boolean(p.isAI), avatar: p.avatar || 'espadachim',
+      hp: 100, stamina: 100, alive: true, isAI: Boolean(p.isAI), avatar: p.avatar || 'espadachim', look: sanitizeLook(p.look),
       lastAttackAt: 0, lastSeq: -1, violations: 0,
     }])),
     objective: mode === 'invasion' ? { kind: 'base-core', hp: 300, x: 0, z: 14 } : mode === 'coop' ? { kind: 'boss', hp: 600, x: 0, z: 16 } : null,
@@ -18,13 +25,13 @@ export function createRoomState(mode, players) {
 }
 
 export function addPlayer(state, player) {
-  if (state.players[player.id]) return state.players[player.id];
+  if (state.players[player.id]) { const p = state.players[player.id]; p.lastSeq = -1; if (player.look) p.look = sanitizeLook(player.look); return p; }
   const i = Object.keys(state.players).length;
   state.players[player.id] = {
     id: player.id, name: player.name,
     team: player.team ?? (state.mode === 'x1' ? i : 0),
     x: state.mode === 'world' ? (i % 5 - 2) * 3 : i % 2 ? 6 : -6, z: state.mode === 'world' ? Math.floor(i / 5) * 3 : Math.floor(i / 2) * 4, dir: 0,
-    hp: 100, stamina: 100, alive: true, isAI: Boolean(player.isAI), avatar: player.avatar || 'espadachim',
+    hp: 100, stamina: 100, alive: true, isAI: Boolean(player.isAI), avatar: player.avatar || 'espadachim', look: sanitizeLook(player.look),
     lastAttackAt: 0, lastSeq: -1, violations: 0,
   };
   return state.players[player.id];
@@ -41,6 +48,7 @@ export function applyInput(state, playerId, input, now = Date.now()) {
     if (input.seq <= p.lastSeq) { p.violations++; return events; }
     p.lastSeq = input.seq;
   }
+  if (input?.look) p.look = sanitizeLook(input.look);
   const dt = 1 / TICK_HZ;
   const bound = state.mode === 'world' ? LIMITS.worldArena : LIMITS.arena;
   let mx = clamp(input?.move?.x, -1, 1), mz = clamp(input?.move?.z, -1, 1);
