@@ -127,5 +127,5 @@ export function createGameServer({ store = new Store() } = {}) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const port = Number(process.env.PORT || 8787);
-  createGameServer().server.listen(port, () => console.log(`Velmorra multiplayer em http://localhost:${port} (health: /health)`));
+  createGameServer().server.listen(port, '0.0.0.0', () => console.log(`Velmorra multiplayer em http://localhost:${port} (health: /health)`));
 }

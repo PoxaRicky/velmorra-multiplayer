@@ -1,1 +1,15 @@
-{"description":"Servidor realtime autoritativo do Velmorra (sem dependências)","engines":{"node":">=20"},"name":"velmorra-multiplayer","private":true,"scripts":{"start":"node src/server.mjs","test":"node --test test/*.test.mjs"},"type":"module","version":"0.1.0"}
+{
+  "description": "Servidor realtime autoritativo do Velmorra (sem dependências)",
+  "engines": {
+    "node": "22.x"
+  },
+  "name": "velmorra-multiplayer",
+  "private": true,
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "type": "module",
+  "version": "0.1.0",
+  "packageManager": "npm@10.9.2"
+}
