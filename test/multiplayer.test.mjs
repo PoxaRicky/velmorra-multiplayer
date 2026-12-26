@@ -35,7 +35,7 @@ test('dois clientes entram por código, co-op começa e servidor move', async ()
     for (let i = 1; i <= 10; i++) ca.ws.send(JSON.stringify({ type: 'input', input: { seq: i, move: { x: 1, z: 0 } } }));
     assert.equal(await waitFor(() => ca.messages.some(m => m.type === 'state' && m.state.players.find(p => p.id === a.accountId).x > before)), true);
     ca.ws.close(); cb.ws.close();
-  } finally { server.close(); }
+  } finally { server.closeAllConnections?.(); server.close(); }
 });
 
 test('anti-cheat: cliente não teleporta nem forja dano', () => {
@@ -70,7 +70,7 @@ test('invasão exige opt-in do defensor e IA defensora é rotulada', async () =>
     store.setConsent(defender.accountId, 'echo', false);
     assert.equal(store.getSnapshot(defender.accountId), null);
     c.ws.close(); c2.ws.close();
-  } finally { server.close(); }
+  } finally { server.closeAllConnections?.(); server.close(); }
 });
 
 test('base, exército e guilda persistem com permissões', async () => {
@@ -86,5 +86,115 @@ test('base, exército e guilda persistem com permissões', async () => {
     assert.equal(forbidden.data.ok, false);
     const invited = await post(base, '/guilds/action', { accountId: a.accountId, guildId: guild.id, action: 'invite', targetId: b.accountId }, a.token);
     assert.equal(invited.data.ok, true);
-  } finally { server.close(); }
+  } finally { server.closeAllConnections?.(); server.close(); }
+});
+
+test('conta com nick único: duplicado (acento/caixa/espaço) e inválido recusados', async () => {
+  const { server, base } = await boot();
+  try {
+    const a = await post(base, '/account/create', { nick: 'Hénrique', avatar: 'mago' });
+    assert.equal(a.status, 201);
+    assert.match(a.data.profile.friendCode, /^VELM-/);
+    assert.ok(a.data.recoveryCode);
+    for (const nick of ['henrique', 'HENRIQUE', ' henrique ', 'Hénrique']) {
+      const dup = await post(base, '/account/create', { nick });
+      assert.equal(dup.status, 409, nick);
+      assert.equal(dup.data.error, 'nick_em_uso');
+    }
+    assert.equal((await post(base, '/account/create', { nick: 'ab' })).status, 400);
+    assert.equal((await post(base, '/account/create', { nick: 'nick!!!' })).status, 400);
+    const check = await post(base, '/nick/check', { nick: 'OutroNick' });
+    assert.equal(check.data.available, true);
+    // Recuperação rotaciona: código usado não serve de novo.
+    const rec = await post(base, '/account/recover', { nick: 'HENRIQUE', recoveryCode: a.data.recoveryCode });
+    assert.equal(rec.status, 200);
+    assert.notEqual(rec.data.recoveryCode, a.data.recoveryCode);
+    assert.equal((await post(base, '/account/recover', { nick: 'henrique', recoveryCode: a.data.recoveryCode })).status, 401);
+    // Provedor não configurado: honesto, sem fingir login.
+    const link = await post(base, '/auth/link/start', { accountId: rec.data.accountId, provider: 'google' }, rec.data.token);
+    assert.equal(link.status, 503);
+    assert.equal(link.data.configured, false);
+  } finally { server.closeAllConnections?.(); server.close(); }
+});
+
+test('amigos, presença, convite e perfil com conquistas entre dois clientes', async () => {
+  const { server, base } = await boot();
+  try {
+    const a = (await post(base, '/account/create', { nick: 'AliceVelm' })).data;
+    const b = (await post(base, '/account/create', { nick: 'BetoVelm' })).data;
+    const added = await post(base, '/friends/add', { accountId: a.accountId, codeOrNick: b.profile.friendCode }, a.token);
+    assert.equal(added.status, 200);
+    assert.equal(added.data.friend.nick, 'BetoVelm');
+    const listB = await post(base, '/friends/list', { accountId: b.accountId }, b.token);
+    assert.equal(listB.data.friends[0].nick, 'AliceVelm');
+    assert.equal(listB.data.friends[0].online, true);
+    const room = (await post(base, '/rooms', { mode: 'coop', accountId: a.accountId }, a.token)).data;
+    assert.match(room.invitePath, /join=VEL-/);
+    const invite = await post(base, '/invites/create', { accountId: a.accountId, to: b.accountId, mode: 'coop', code: room.code }, a.token);
+    assert.equal(invite.status, 201);
+    const profileB = await post(base, '/profile', { accountId: b.accountId }, b.token);
+    assert.equal(profileB.data.invites.length, 1);
+    assert.ok(profileB.data.profile.achievements.some(x => x.id === 'primeiro-amigo' && x.unlocked));
+    const accepted = await post(base, '/invites/respond', { accountId: b.accountId, inviteId: invite.data.invite.id, accept: true }, b.token);
+    assert.equal(accepted.data.invite.code, room.code);
+    // Link de convite: checagem valida sala, limite e anfitrião.
+    const ca = await connect(base, room.code, a);
+    const check = await post(base, '/rooms/check', { accountId: b.accountId, code: room.code }, b.token);
+    assert.equal(check.data.ok, true);
+    assert.equal(check.data.hostNick, 'AliceVelm');
+    const cb = await connect(base, room.code, b);
+    assert.equal(await waitFor(() => cb.messages.some(m => m.type === 'started'
+      && m.state.players.some(p => p.name === 'AliceVelm'))), true);
+    const full = await post(base, '/rooms/check', { accountId: (await post(base, '/guest', { displayName: 'Terceiro' })).data.accountId, code: room.code },
+      (await post(base, '/guest', { displayName: 'X' })).data.token);
+    assert.ok([401, 409].includes(full.status));
+    ca.ws.close(); cb.ws.close();
+  } finally { server.closeAllConnections?.(); server.close(); }
+});
+
+test('campanha pública: lista, 20 jogadores, fila do 21º, presença e bioma', async () => {
+  const { server, base } = await boot();
+  try {
+    const worlds = await fetch(base + '/worlds').then(r => r.json());
+    const campaign = worlds.worlds.find(w => w.id === 'campanha-publica');
+    assert.equal(campaign.capacity, 20);
+    assert.ok(worlds.biomes.length >= 5);
+    const clients = [];
+    for (let i = 0; i < 20; i++) {
+      const acc = (await post(base, '/account/create', { nick: `Jogador${i}` })).data;
+      const join = await post(base, '/worlds/join', { accountId: acc.accountId, worldId: 'campanha-publica' }, acc.token);
+      assert.equal(join.status, 200, `join ${i}`);
+      clients.push({ acc, conn: await connect(base, join.data.code, acc) });
+    }
+    const first = clients[0].conn;
+    assert.equal(await waitFor(() => first.messages.some(m => m.type === 'state' && m.state.players.length === 20
+      && m.state.players.every(p => p.biome))), true);
+    const extra = (await post(base, '/account/create', { nick: 'JogadorFila' })).data;
+    const queued = await post(base, '/worlds/join', { accountId: extra.accountId, worldId: 'campanha-publica' }, extra.token);
+    assert.equal(queued.status, 202);
+    assert.equal(queued.data.position, 1);
+    const list2 = await fetch(base + '/worlds').then(r => r.json());
+    assert.equal(list2.worlds.find(w => w.id === 'campanha-publica').online, 20);
+    // Movimento autoritativo no mundo.
+    const before = first.messages.filter(m => m.type === 'state').at(-1).state.players.find(p => p.id === clients[0].acc.accountId).x;
+    for (let i = 1; i <= 10; i++) first.ws.send(JSON.stringify({ type: 'input', input: { seq: i, move: { x: 1, z: 0 } } }));
+    assert.equal(await waitFor(() => first.messages.some(m => m.type === 'state'
+      && m.state.players.find(p => p.id === clients[0].acc.accountId).x > before)), true);
+    for (const c of clients) c.conn.ws.close();
+  } finally { server.closeAllConnections?.(); server.close(); }
+});
+
+test('pareamento público co-op junta dois clientes no mesmo servidor', async () => {
+  const { server, base } = await boot();
+  try {
+    const a = (await post(base, '/account/create', { nick: 'PareiaUm' })).data;
+    const b = (await post(base, '/account/create', { nick: 'PareiaDois' })).data;
+    const ja = (await post(base, '/worlds/join', { accountId: a.accountId, worldId: 'coop-publico' }, a.token)).data;
+    const ca = await connect(base, ja.code, a);
+    const jb = (await post(base, '/worlds/join', { accountId: b.accountId, worldId: 'coop-publico' }, b.token)).data;
+    assert.equal(jb.code, ja.code);
+    const cb = await connect(base, jb.code, b);
+    assert.equal(await waitFor(() => ca.messages.some(m => m.type === 'started')), true);
+    ca.ws.close(); cb.ws.close();
+  } finally { server.closeAllConnections?.(); server.close(); }
 });

@@ -2,15 +2,15 @@
 // posição, stamina, dano, morte e vitória. Valores vindos do cliente
 // (dano, vida, teleporte) são ignorados por desenho.
 export const TICK_HZ = 20;
-export const LIMITS = { speed: 6, arena: 60, attackRange: 2.6, attackCooldownMs: 550, attackStamina: 18, rollStamina: 22, damage: 14, heavyDamage: 24, heavyCooldownMs: 1100 };
+export const LIMITS = { speed: 6, arena: 60, worldArena: 240, attackRange: 2.6, attackCooldownMs: 550, attackStamina: 18, rollStamina: 22, damage: 14, heavyDamage: 24, heavyCooldownMs: 1100 };
 
 export function createRoomState(mode, players) {
   return {
     mode, tick: 0, startedAt: Date.now(), finished: false, winnerId: null,
     players: Object.fromEntries(players.map((p, i) => [p.id, {
       id: p.id, name: p.name, team: p.team ?? (mode === 'x1' ? i : 0),
-      x: i % 2 ? 6 : -6, z: Math.floor(i / 2) * 4, dir: 0,
-      hp: 100, stamina: 100, alive: true, isAI: Boolean(p.isAI),
+      x: mode === 'world' ? (i % 5 - 2) * 3 : i % 2 ? 6 : -6, z: mode === 'world' ? Math.floor(i / 5) * 3 : Math.floor(i / 2) * 4, dir: 0,
+      hp: 100, stamina: 100, alive: true, isAI: Boolean(p.isAI), avatar: p.avatar || 'espadachim',
       lastAttackAt: 0, lastSeq: -1, violations: 0,
     }])),
     objective: mode === 'invasion' ? { kind: 'base-core', hp: 300, x: 0, z: 14 } : mode === 'coop' ? { kind: 'boss', hp: 600, x: 0, z: 16 } : null,
@@ -23,8 +23,8 @@ export function addPlayer(state, player) {
   state.players[player.id] = {
     id: player.id, name: player.name,
     team: player.team ?? (state.mode === 'x1' ? i : 0),
-    x: i % 2 ? 6 : -6, z: Math.floor(i / 2) * 4, dir: 0,
-    hp: 100, stamina: 100, alive: true, isAI: Boolean(player.isAI),
+    x: state.mode === 'world' ? (i % 5 - 2) * 3 : i % 2 ? 6 : -6, z: state.mode === 'world' ? Math.floor(i / 5) * 3 : Math.floor(i / 2) * 4, dir: 0,
+    hp: 100, stamina: 100, alive: true, isAI: Boolean(player.isAI), avatar: player.avatar || 'espadachim',
     lastAttackAt: 0, lastSeq: -1, violations: 0,
   };
   return state.players[player.id];
@@ -42,21 +42,22 @@ export function applyInput(state, playerId, input, now = Date.now()) {
     p.lastSeq = input.seq;
   }
   const dt = 1 / TICK_HZ;
+  const bound = state.mode === 'world' ? LIMITS.worldArena : LIMITS.arena;
   let mx = clamp(input?.move?.x, -1, 1), mz = clamp(input?.move?.z, -1, 1);
   const len = Math.hypot(mx, mz);
   if (len > 1) { mx /= len; mz /= len; }
   const sprint = input?.sprint && p.stamina > 0;
   const speed = LIMITS.speed * (sprint ? 1.55 : 1);
-  p.x = clamp(p.x + mx * speed * dt, -LIMITS.arena, LIMITS.arena);
-  p.z = clamp(p.z + mz * speed * dt, -LIMITS.arena, LIMITS.arena);
+  p.x = clamp(p.x + mx * speed * dt, -bound, bound);
+  p.z = clamp(p.z + mz * speed * dt, -bound, bound);
   if (len > 0.1) p.dir = Math.atan2(mx, mz);
   p.stamina = clamp(p.stamina + (sprint && len > 0.1 ? -14 : 16) * dt, 0, 100);
 
   const action = input?.action;
   if (action === 'roll' && p.stamina >= LIMITS.rollStamina) {
     p.stamina -= LIMITS.rollStamina;
-    p.x = clamp(p.x + Math.sin(p.dir) * 2.2, -LIMITS.arena, LIMITS.arena);
-    p.z = clamp(p.z + Math.cos(p.dir) * 2.2, -LIMITS.arena, LIMITS.arena);
+    p.x = clamp(p.x + Math.sin(p.dir) * 2.2, -bound, bound);
+    p.z = clamp(p.z + Math.cos(p.dir) * 2.2, -bound, bound);
     events.push({ type: 'roll', playerId });
   }
   if ((action === 'attack' || action === 'heavy')) {
@@ -129,6 +130,22 @@ export function publicState(state) {
   return {
     tick: state.tick, mode: state.mode, finished: state.finished, winnerId: state.winnerId,
     objective: state.objective,
-    players: Object.values(state.players).map(({ lastSeq, lastAttackAt, violations, ...p }) => p),
+    players: Object.values(state.players).map(({ lastSeq, lastAttackAt, violations, ...p }) => ({ ...p, biome: biomeFor(p.x, p.z) })),
   };
+}
+
+// Fundação do mapa tipo MMO (beta, 20 jogadores): um mundo autoritativo com
+// zonas/biomas por região do mapa. Presença é por área: o cliente só desenha
+// quem está perto; o servidor continua dono da posição de todos.
+export const BIOMES = [
+  { id: 'vale-das-cinzas', name: 'Vale das Cinzas', x: 0, z: 0 },
+  { id: 'enseada-do-sal', name: 'Enseada do Sal', x: 160, z: 0 },
+  { id: 'floresta-velada', name: 'Floresta Velada', x: -160, z: 0 },
+  { id: 'picos-do-exilio', name: 'Picos do Exílio', x: 0, z: 160 },
+  { id: 'cripta-funda', name: 'Cripta Funda', x: 0, z: -160 },
+];
+export function biomeFor(x, z) {
+  let best = BIOMES[0], bd = Infinity;
+  for (const b of BIOMES) { const d = Math.hypot(x - b.x, z - b.z); if (d < bd) { bd = d; best = b; } }
+  return best.id;
 }

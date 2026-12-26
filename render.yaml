@@ -3,12 +3,24 @@ services:
     name: velmorra-multiplayer
     runtime: node
     plan: free
-    region: virginia
-    buildCommand: npm ci --omit=dev
+    buildCommand: npm install --omit=dev
     startCommand: npm start
     healthCheckPath: /health
     envVars:
       - key: NODE_VERSION
-        value: "22.14.0"
-      - key: VELMORRA_DATA
-        value: /tmp/velmorra.json
+        value: "20"
+      # Vincular contas (opcional): preencher no painel do Render, nunca no código.
+      # Redirect URIs: https://velmorra-multiplayer.onrender.com/auth/google/callback
+      #                https://velmorra-multiplayer.onrender.com/auth/github/callback
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
+      - key: PUBLIC_SERVER_URL
+        value: https://velmorra-multiplayer.onrender.com
+      - key: GAME_URL
+        value: https://poxaricky.github.io/velmorra/

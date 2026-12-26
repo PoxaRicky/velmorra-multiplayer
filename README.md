@@ -52,3 +52,45 @@ Render free para beta fechado, e só então decidir banco + login OIDC.
 1. Login OIDC e banco persistente antes de abrir para mais gente.
 2. Migrar base/guilda do disco efêmero do Render free para banco externo
    antes de tratar esse progresso como permanente.
+
+## Atualização 2026-12-26 — mundos públicos, conta, nick único, amigos
+
+- **Servidores públicos** (`GET /worlds`): Campanha Pública — Vale das Cinzas
+  (mundo persistente, até **20 jogadores**, fila quando cheio), Co-op Público
+  e Arena X1 (pareamento automático). Lista traz nome, modo, região, online,
+  capacidade e fila. O mundo é **recriado automaticamente ao acordar** no
+  Render free; presença/mundo não sobrevivem ao sono do plano gratuito.
+- **Mapa tipo MMO (fundação)**: mundo autoritativo com 5 biomas por região
+  (Vale das Cinzas, Enseada do Sal, Floresta Velada, Picos do Exílio, Cripta
+  Funda), presença por área no cliente e limite de 20 — sem promessa de MMO
+  massivo no plano gratuito. Próximo passo real: banco persistente + shards
+  por bioma quando sair do free.
+- **Conta do jogador sem senha**: nick **único no servidor** (normaliza
+  maiúsculas, acentos e espaços — "Hénrique" = "henrique"), avatar, código de
+  amigo `VELM-XXXXXX`, código de recuperação mostrado uma vez e guardado só
+  como hash (rotaciona a cada recuperação), sessão por token com hash.
+- **Amigos/presença/convites/conquistas**: adicionar por código ou nick,
+  online/offline, convidar para co-op/X1/invasão/mundo, perfil com selos,
+  campanha/base/histórico quando houver, privacidade (mostrar online/perfil).
+- **Sala privada secundária**: código + **link de convite**
+  `https://poxaricky.github.io/velmorra/?mp=1&join=VEL-XXXX-XXXX`, expira em
+  30 min, limite de jogadores validado no servidor (`/rooms/check` explica
+  sala inexistente/expirada/cheia antes do WebSocket — nada de erro cru).
+- **Vincular Google/GitHub**: fluxo OIDC/OAuth pronto (`/auth/providers`,
+  `/auth/link/start`, `/auth/:provider/callback`), sem pedir senha no jogo e
+  sem guardar credencial. Para ativar, o dono cria o app no provedor e põe
+  no Render: `GOOGLE_CLIENT_ID/SECRET` e/ou `GITHUB_CLIENT_ID/SECRET`, com
+  redirect URI `https://velmorra-multiplayer.onrender.com/auth/<provedor>/callback`.
+  Sem isso, o jogo mostra "ainda não configurado" — não finge login.
+- **Limite honesto do beta**: no Render free o disco é efêmero; ao dormir/
+  redeployar, contas/nicks/amigos podem reiniciar. Antes de abrir para muita
+  gente: banco externo persistente. Rate-limits por IP em conta/nick/amigos.
+
+## Diagnóstico do erro de 2026-12-26 ("Falha no WebSocket")
+
+Health OK e co-op/X1 funcionavam por script; o cliente antigo mostrava erro
+cru genérico para qualquer recusa do upgrade (sala expirada/apagada ao fechar
+a aba do anfitrião, sala cheia, código errado, conexão duplicada). Correção:
+pré-checagem `/rooms/check` com motivo em português, reconexão automática com
+backoff, conexão duplicada do mesmo jogador substitui a antiga, e status
+amigável enquanto o servidor gratuito acorda.
